@@ -19,12 +19,18 @@ function isSupportedUrl(url: string): boolean {
 function isArticleLikePage(url: string): boolean {
   return (
     /^https:\/\/(twitter\.com|x\.com)\/[^/]+\/status\/\d+/i.test(url) ||
+    /^https:\/\/(twitter\.com|x\.com)\/i\/web\/status\/\d+/i.test(url) ||
     /^https:\/\/(twitter\.com|x\.com)\/i\/articles\//i.test(url)
   );
 }
 
 function findTitleAnchor(): HTMLElement | null {
-  const selectors = ['article h1', 'main h1', '[data-testid="tweetText"]'];
+  const selectors = [
+    'article h1',
+    'main h1',
+    'article [data-testid="tweetText"]',
+    '[data-testid="tweetText"]'
+  ];
   for (const selector of selectors) {
     const node = document.querySelector(selector) as HTMLElement | null;
     if (node) return node;
@@ -77,27 +83,59 @@ function requestTts(): void {
   });
 }
 
-function attachListenButton(): void {
-  if (!isSupportedUrl(window.location.href)) return;
-  if (!isArticleLikePage(window.location.href)) return;
-  if (document.getElementById(BTN_ID)) return;
+function ensureListenButton(): HTMLButtonElement {
+  let btn = document.getElementById(BTN_ID) as HTMLButtonElement | null;
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.id = BTN_ID;
+    btn.type = 'button';
+    btn.textContent = '▶ Listen';
+    btn.addEventListener('click', requestTts);
+    document.body.appendChild(btn);
+  }
+  return btn;
+}
 
-  const titleAnchor = findTitleAnchor();
-  if (!titleAnchor || !titleAnchor.parentElement) return;
+function positionListenButton(btn: HTMLButtonElement): void {
+  const anchor = findTitleAnchor();
 
-  const btn = document.createElement('button');
-  btn.id = BTN_ID;
-  btn.type = 'button';
-  btn.textContent = '▶ Listen';
-  btn.addEventListener('click', requestTts);
+  if (!anchor) {
+    btn.style.top = '96px';
+    btn.style.right = '20px';
+    btn.style.left = 'auto';
+    return;
+  }
 
-  titleAnchor.parentElement.appendChild(btn);
+  const rect = anchor.getBoundingClientRect();
+  const top = Math.max(12, rect.top - 6);
+  const left = Math.min(
+    window.innerWidth - btn.offsetWidth - 16,
+    rect.right + 12
+  );
+
+  btn.style.top = `${top}px`;
+  btn.style.left = `${Math.max(12, left)}px`;
+  btn.style.right = 'auto';
+}
+
+function removeListenButton(): void {
+  const button = document.getElementById(BTN_ID);
+  if (button) button.remove();
+}
+
+function attachOrUpdateListenButton(): void {
+  if (!isSupportedUrl(window.location.href) || !isArticleLikePage(window.location.href)) {
+    removeListenButton();
+    return;
+  }
+
+  const btn = ensureListenButton();
+  positionListenButton(btn);
 }
 
 function refreshForRouteChange(): void {
-  const button = document.getElementById(BTN_ID);
-  if (button) button.remove();
-  attachListenButton();
+  removeListenButton();
+  attachOrUpdateListenButton();
 }
 
 function scheduleAttach(): void {
@@ -107,7 +145,7 @@ function scheduleAttach(): void {
   window.requestAnimationFrame(() => {
     mountScheduled = false;
     ensurePlayerMounted();
-    attachListenButton();
+    attachOrUpdateListenButton();
   });
 }
 
@@ -118,7 +156,7 @@ function startSpaObservers(): void {
       refreshForRouteChange();
       return;
     }
-    attachListenButton();
+    attachOrUpdateListenButton();
   });
 
   observer.observe(document.documentElement, {
@@ -132,6 +170,8 @@ function startSpaObservers(): void {
       refreshForRouteChange();
     }
   });
+
+  window.addEventListener('resize', scheduleAttach);
 
   const historyPush = history.pushState.bind(history);
   history.pushState = function (...args) {
